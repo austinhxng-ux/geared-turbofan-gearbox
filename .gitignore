@@ -221,3 +221,7 @@ __marimo__/
 
 # Streamlit
 .streamlit/secrets.toml
+
+# Personal reference files (not for the public repo)
+docs/kinematics-guide.md
+CLAUDE.md
