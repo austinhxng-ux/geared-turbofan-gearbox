@@ -144,3 +144,49 @@ def check_min_teeth(
         True if every gear has at least z_min teeth.
     """
     return min(z_sun, z_planet, z_ring) >= z_min
+
+
+def validate_design(
+    z_sun: int,
+    z_planet: int,
+    z_ring: int,
+    n_planets: int,
+    clearance: float = 0.0,
+    z_min: int = 18,
+) -> tuple[bool, list[str]]:
+    """Run the fit checks on one design and report which rules failed.
+
+    Equal spacing and adjacency are only checked when the design is concentric.
+    Their formulas assume the planet sits correctly between sun and ring, so
+    they have no meaning otherwise.
+
+    Args:
+        z_sun: number of teeth on the sun gear (count).
+        z_planet: number of teeth on each planet gear (count).
+        z_ring: number of teeth on the ring gear (count).
+        n_planets: number of planet gears (count), at least 2.
+        clearance: extra gap required between planet tips, in modules.
+        z_min: fewest teeth allowed on any gear (count).
+
+    Returns:
+        (is_valid, failures). failures holds any of "concentric",
+        "equal_spacing", "adjacency" and "min_teeth", and is empty when
+        is_valid is True.
+
+    Raises:
+        ValueError: if an input is outside the range a check accepts.
+    """
+    failures = []
+
+    if not check_concentric(z_sun, z_planet, z_ring):
+        failures.append("concentric")
+    else:
+        if not check_equal_spacing(z_sun, z_ring, n_planets):
+            failures.append("equal_spacing")
+        if not check_adjacency(z_sun, z_planet, n_planets, clearance):
+            failures.append("adjacency")
+
+    if not check_min_teeth(z_sun, z_planet, z_ring, z_min):
+        failures.append("min_teeth")
+
+    return not failures, failures

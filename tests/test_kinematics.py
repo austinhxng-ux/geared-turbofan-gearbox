@@ -12,6 +12,7 @@ from gearbox.kinematics import (
     check_min_teeth,
     gear_ratio,
     ring_teeth,
+    validate_design,
 )
 
 
@@ -151,3 +152,55 @@ def test_min_teeth_fails_small_planet():
 
 def test_min_teeth_limit_can_be_changed():
     assert check_min_teeth(24, 12, 48, z_min=12)
+
+
+# --- validate_design ---
+
+
+# Rows of the answer key that pass the geometry rules. Some have fewer than 18
+# teeth, so z_min is lowered to test the geometry on its own.
+@pytest.mark.parametrize(
+    "z_sun, z_planet, z_ring, n_planets",
+    [(24, 12, 48, 3), (20, 10, 40, 5)],
+)
+def test_validate_geometry_examples(z_sun, z_planet, z_ring, n_planets):
+    result = validate_design(z_sun, z_planet, z_ring, n_planets, z_min=1)
+    assert result == (True, [])
+
+
+@pytest.mark.parametrize("n_planets", [3, 4])
+def test_validate_realistic_design(n_planets):
+    assert validate_design(36, 18, 72, n_planets) == (True, [])
+
+
+@pytest.mark.parametrize(
+    "z_sun, z_planet, z_ring, n_planets, reason",
+    [
+        (24, 12, 48, 5, "equal_spacing"),
+        (36, 18, 72, 5, "equal_spacing"),
+        (20, 10, 41, 3, "concentric"),
+        (12, 24, 60, 4, "adjacency"),
+    ],
+)
+def test_validate_reports_the_failed_rule(z_sun, z_planet, z_ring, n_planets, reason):
+    result = validate_design(z_sun, z_planet, z_ring, n_planets, z_min=1)
+    assert result == (False, [reason])
+
+
+def test_validate_reports_min_teeth():
+    assert validate_design(24, 12, 48, 3) == (False, ["min_teeth"])
+
+
+def test_validate_reports_every_failed_rule():
+    # Planets touch (26 > 25.5) and the 12 tooth sun is below 18.
+    assert validate_design(12, 24, 60, 4) == (False, ["adjacency", "min_teeth"])
+
+
+def test_validate_passes_clearance_through():
+    result = validate_design(36, 18, 72, 4, clearance=19.0)  # gap is 18.2
+    assert result == (False, ["adjacency"])
+
+
+def test_validate_rejects_bad_planet_count():
+    with pytest.raises(ValueError):
+        validate_design(36, 18, 72, 0)
