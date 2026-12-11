@@ -5,6 +5,25 @@ out of each formula, so gear sizes don't need to be chosen yet.
 """
 
 import math
+from collections.abc import Iterable
+from dataclasses import dataclass
+
+
+@dataclass(frozen=True)
+class PlanetaryDesign:
+    """Tooth counts and planet count for one planetary stage.
+
+    Attributes:
+        z_sun: number of teeth on the sun gear (count).
+        z_planet: number of teeth on each planet gear (count).
+        z_ring: number of teeth on the ring gear (count).
+        n_planets: number of planet gears (count).
+    """
+
+    z_sun: int
+    z_planet: int
+    z_ring: int
+    n_planets: int
 
 
 def gear_ratio(z_sun: int, z_ring: int) -> float:
@@ -190,3 +209,115 @@ def validate_design(
         failures.append("min_teeth")
 
     return not failures, failures
+
+
+def carrier_speed(input_speed: float, ratio: float) -> float:
+    """Return the carrier (output) speed.
+
+    Args:
+        input_speed: sun speed in rad/s. A negative value means reverse.
+        ratio: gear ratio, input speed / output speed (dimensionless).
+
+    Returns:
+        Carrier speed in rad/s, in the same direction as the sun. The formula
+        is a plain division, so rpm in also gives rpm out.
+
+    Raises:
+        ValueError: if ratio is not positive.
+    """
+    if ratio <= 0:
+        raise ValueError("ratio must be positive")
+    return input_speed / ratio
+
+
+def planet_relative_speed(
+    input_speed: float,
+    output_speed: float,
+    z_sun: int,
+    z_planet: int,
+) -> float:
+    """Return the planet spin speed as seen from the carrier.
+
+    This is the speed the planet bearings run at:
+    -(z_sun / z_planet) * (input_speed - output_speed).
+
+    Args:
+        input_speed: sun speed in rad/s.
+        output_speed: carrier speed in rad/s.
+        z_sun: number of teeth on the sun gear (count).
+        z_planet: number of teeth on each planet gear (count).
+
+    Returns:
+        Planet speed relative to the carrier in rad/s (rpm in gives rpm out).
+        Negative means it spins opposite to a positive sun speed.
+
+    Raises:
+        ValueError: if either tooth count is not positive.
+    """
+    if z_sun <= 0 or z_planet <= 0:
+        raise ValueError("tooth counts must be positive")
+    return -(z_sun / z_planet) * (input_speed - output_speed)
+
+
+def find_designs(
+    target_ratio: float = 3.0,
+    tolerance: float = 0.02,
+    planet_counts: Iterable[int] = range(3, 6),
+    z_min: int = 18,
+    z_max: int = 100,
+    clearance: float = 0.0,
+) -> list[PlanetaryDesign]:
+    """Search tooth counts for designs close to a target gear ratio.
+
+    Tries every sun and planet tooth count from z_min to z_max. The ring is
+    calculated from them, so it can be larger than z_max.
+
+    Args:
+        target_ratio: wanted gear ratio (dimensionless).
+        tolerance: allowed ratio error as a fraction of the target
+            (0.02 means +/-2 %), limits included.
+        planet_counts: numbers of planets to try (counts, each at least 2).
+        z_min: fewest teeth allowed on any gear (count).
+        z_max: most teeth tried on the sun and planets (count).
+        clearance: extra gap required between planet tips, in modules.
+
+    Returns:
+        Valid designs sorted by ratio error, then by sun + planet + ring teeth,
+        then by number of planets. Empty if nothing qualifies.
+
+    Raises:
+        ValueError: if target_ratio or z_min is not positive, tolerance is
+            negative or z_max < z_min.
+    """
+    if target_ratio <= 0 or z_min <= 0:
+        raise ValueError("target_ratio and z_min must be positive")
+    if tolerance < 0:
+        raise ValueError("tolerance cannot be negative")
+    if z_max < z_min:
+        raise ValueError("z_max cannot be smaller than z_min")
+
+    planet_counts = list(planet_counts)  # it is looped over many times
+    ranked = []
+
+    for z_sun in range(z_min, z_max + 1):
+        for z_planet in range(z_min, z_max + 1):
+            z_ring = ring_teeth(z_sun, z_planet)
+            error = abs(gear_ratio(z_sun, z_ring) - target_ratio) / target_ratio
+            # isclose keeps designs that sit exactly on the limit but come out
+            # a hair above it because of floating point rounding.
+            if error > tolerance and not math.isclose(error, tolerance):
+                continue
+
+            for n_planets in planet_counts:
+                is_valid, _ = validate_design(
+                    z_sun, z_planet, z_ring, n_planets, clearance, z_min
+                )
+                if is_valid:
+                    design = PlanetaryDesign(z_sun, z_planet, z_ring, n_planets)
+                    # Rounding stops tiny float differences from deciding the
+                    # order of designs whose errors are really equal.
+                    key = (round(error, 9), z_sun + z_planet + z_ring, n_planets)
+                    ranked.append((key, design))
+
+    ranked.sort(key=lambda item: item[0])
+    return [design for _, design in ranked]

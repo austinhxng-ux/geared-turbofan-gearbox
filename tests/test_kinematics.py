@@ -6,11 +6,15 @@ Expected values come from the hand calculations in section 5 of the guide.
 import pytest
 
 from gearbox.kinematics import (
+    PlanetaryDesign,
+    carrier_speed,
     check_adjacency,
     check_concentric,
     check_equal_spacing,
     check_min_teeth,
+    find_designs,
     gear_ratio,
+    planet_relative_speed,
     ring_teeth,
     validate_design,
 )
@@ -204,3 +208,89 @@ def test_validate_passes_clearance_through():
 def test_validate_rejects_bad_planet_count():
     with pytest.raises(ValueError):
         validate_design(36, 18, 72, 0)
+
+
+# --- speeds ---
+
+
+def test_carrier_speed_matches_hand_calculation():
+    assert carrier_speed(9000, 3.0) == pytest.approx(3000)  # rpm
+
+
+def test_carrier_speed_rejects_zero_ratio():
+    with pytest.raises(ValueError):
+        carrier_speed(9000, 0)
+
+
+def test_planet_relative_speed_matches_hand_calculation():
+    # -(36/18) * (9000 - 3000) = -12000 rpm
+    assert planet_relative_speed(9000, 3000, 36, 18) == pytest.approx(-12000)
+
+
+def test_planet_relative_speed_rejects_zero_teeth():
+    with pytest.raises(ValueError):
+        planet_relative_speed(9000, 3000, 36, 0)
+
+
+# --- find_designs ---
+
+
+def test_find_designs_small_search_matches_hand_calculation():
+    # Exactly 3:1 needs z_sun = 2 * z_planet, so with 18 to 36 teeth only
+    # 36/18/72 exists. 5 planets fails spacing (108 / 5 = 21.6).
+    assert find_designs(3.0, tolerance=0.0, z_max=36) == [
+        PlanetaryDesign(36, 18, 72, 3),
+        PlanetaryDesign(36, 18, 72, 4),
+    ]
+
+
+def test_find_designs_results_are_valid_and_within_tolerance():
+    designs = find_designs(3.0, tolerance=0.02)
+    assert designs
+    for d in designs:
+        assert validate_design(d.z_sun, d.z_planet, d.z_ring, d.n_planets) == (
+            True,
+            [],
+        )
+        ratio = gear_ratio(d.z_sun, d.z_ring)
+        assert abs(ratio - 3.0) / 3.0 <= 0.02 + 1e-12
+        assert d.n_planets in (3, 4, 5)
+
+
+@pytest.mark.parametrize("z_min", [18, 25])
+def test_find_designs_respects_z_min(z_min):
+    designs = find_designs(3.0, z_min=z_min)
+    assert designs
+    assert all(min(d.z_sun, d.z_planet, d.z_ring) >= z_min for d in designs)
+
+
+def test_find_designs_includes_a_design_exactly_on_the_tolerance():
+    # 1 + 194/100 = 2.94, exactly 2 % below 3. (100 + 194) / 3 = 98.
+    assert PlanetaryDesign(100, 47, 194, 3) in find_designs(3.0, tolerance=0.02)
+
+
+def test_find_designs_sorted_by_error_then_teeth():
+    designs = find_designs(3.0)
+    keys = [
+        (
+            round(abs(gear_ratio(d.z_sun, d.z_ring) - 3.0), 9),
+            d.z_sun + d.z_planet + d.z_ring,
+        )
+        for d in designs
+    ]
+    assert keys == sorted(keys)
+    assert designs[0] == PlanetaryDesign(36, 18, 72, 3)
+
+
+def test_find_designs_returns_empty_when_nothing_fits():
+    # A ratio of 10 needs z_planet = 4 * z_sun = at least 72, above z_max.
+    assert find_designs(10.0, z_max=40) == []
+
+
+@pytest.mark.parametrize(
+    "kwargs",
+    [{"tolerance": -0.01}, {"target_ratio": 0}, {"z_min": 50, "z_max": 40}],
+)
+def test_find_designs_rejects_bad_input(kwargs):
+    with pytest.raises(ValueError):
+        find_designs(**kwargs)
