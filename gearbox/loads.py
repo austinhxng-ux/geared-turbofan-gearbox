@@ -46,3 +46,64 @@ def input_torque(power_W: float, speed_rad_s: float) -> float:
     if speed_rad_s <= 0:
         raise ValueError(f"speed must be positive, got {speed_rad_s} rad/s")
     return power_W / speed_rad_s
+
+
+def _check_sun_torque_and_ratio(sun_torque_Nm: float, ratio: float) -> None:
+    """Raise ValueError unless the sun torque and gear ratio are physical.
+
+    Args:
+        sun_torque_Nm: torque on the sun shaft in N*m. Must be positive.
+        ratio: gear ratio, input speed / output speed (dimensionless). Must be
+            above 1, because a fixed-ring planetary gives 1 + z_ring / z_sun.
+
+    Raises:
+        ValueError: if sun_torque_Nm <= 0 or ratio <= 1.
+    """
+    if sun_torque_Nm <= 0:
+        raise ValueError(f"torque must be positive, got {sun_torque_Nm} N*m")
+    if ratio <= 1:
+        raise ValueError(f"ratio must be above 1, got {ratio}")
+
+
+def carrier_torque(sun_torque_Nm: float, ratio: float) -> float:
+    """Return the carrier (output) torque with the ring fixed.
+
+    With no losses, power in equals power out: T_sun * w_sun = T_carrier *
+    w_carrier. Since w_sun / w_carrier = ratio, T_carrier = T_sun * ratio.
+
+    Args:
+        sun_torque_Nm: torque on the sun shaft in N*m. Must be positive.
+        ratio: gear ratio, input speed / output speed (dimensionless). Must be
+            above 1.
+
+    Returns:
+        Carrier torque in N*m, in the same sense as the input torque.
+
+    Raises:
+        ValueError: if sun_torque_Nm <= 0 or ratio <= 1.
+    """
+    _check_sun_torque_and_ratio(sun_torque_Nm, ratio)
+    return sun_torque_Nm * ratio
+
+
+def ring_torque(sun_torque_Nm: float, ratio: float) -> float:
+    """Return the torque the casing must supply to hold the ring still.
+
+    The torques on the whole gearbox balance: T_sun + T_ring = T_carrier, so
+    T_ring = T_sun * (ratio - 1). It is written this way, not as
+    carrier_torque - sun torque, so it is an independent check of
+    T_sun + T_ring = T_carrier.
+
+    Args:
+        sun_torque_Nm: torque on the sun shaft in N*m. Must be positive.
+        ratio: gear ratio, input speed / output speed (dimensionless). Must be
+            above 1.
+
+    Returns:
+        Ring reaction torque in N*m, in the same sense as the input torque.
+
+    Raises:
+        ValueError: if sun_torque_Nm <= 0 or ratio <= 1.
+    """
+    _check_sun_torque_and_ratio(sun_torque_Nm, ratio)
+    return sun_torque_Nm * (ratio - 1)
