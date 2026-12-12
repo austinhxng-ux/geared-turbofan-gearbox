@@ -117,3 +117,66 @@ def ring_torque(sun_torque_Nm: float, ratio: float) -> float:
     """
     _check_sun_torque_and_ratio(sun_torque_Nm, ratio)
     return sun_torque_Nm * (ratio - 1)
+
+
+def pitch_radius(module_m: float, teeth: int) -> float:
+    """Return the pitch radius of a gear, r = module * teeth / 2.
+
+    The pitch diameter is d = module * teeth. This is where meshing teeth
+    effectively roll on each other. The same formula works for the ring gear,
+    even though its teeth point inwards.
+
+    Args:
+        module_m: gear module in metres (a 5 mm module is 0.005). Must be
+            positive and finite.
+        teeth: number of teeth on the gear (count). Must be positive.
+
+    Returns:
+        Pitch radius in m.
+
+    Raises:
+        ValueError: if module_m is not positive and finite or teeth <= 0.
+    """
+    if not (math.isfinite(module_m) and module_m > 0):
+        raise ValueError(f"module must be positive and finite, got {module_m} m")
+    if not teeth > 0:
+        raise ValueError(f"teeth must be positive, got {teeth}")
+    return module_m * teeth / 2
+
+
+def sun_planet_tooth_force(
+    T_sun: float,
+    n_planets: int,
+    module_m: float,
+    z_sun: int,
+) -> float:
+    """Return the tangential tooth force at each sun-planet mesh.
+
+    The sun's torque is shared between n_planets meshes, each acting at the
+    sun's pitch radius, so W_t = T_sun / (n_planets * r_sun). This is the
+    force along the pitch circle that carries the torque.
+
+    Assumes the planets share the load equally. Real planets share unevenly,
+    which the AGMA load-sharing factor covers in Step 3. The radial part of
+    the tooth force, W_t * tan(pressure angle), is not included.
+
+    Args:
+        T_sun: torque on the sun shaft in N*m. Must be positive and finite.
+        n_planets: number of planet gears (count). Must be at least 2.
+        module_m: gear module in metres (a 5 mm module is 0.005). Must be
+            positive and finite.
+        z_sun: number of teeth on the sun gear (count). Must be positive.
+
+    Returns:
+        Tangential tooth force at each sun-planet mesh in N.
+
+    Raises:
+        ValueError: if T_sun is not positive and finite, n_planets < 2,
+            module_m is not positive and finite or z_sun <= 0.
+    """
+    if not (math.isfinite(T_sun) and T_sun > 0):
+        raise ValueError(f"torque must be positive and finite, got {T_sun} N*m")
+    if n_planets < 2:
+        raise ValueError(f"n_planets must be at least 2, got {n_planets}")
+    r_sun = pitch_radius(module_m, z_sun)
+    return T_sun / (n_planets * r_sun)
