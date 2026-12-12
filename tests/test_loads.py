@@ -110,3 +110,36 @@ def test_carrier_and_ring_torque_reject_ratio_of_one_or_less(ratio):
         carrier_torque(26525.82, ratio)
     with pytest.raises(ValueError, match="ratio"):
         ring_torque(26525.82, ratio)
+
+
+# --- non-finite input (nan and inf pass a plain "<= 0" check) ---
+
+NON_FINITE = [float("nan"), float("inf"), float("-inf")]
+
+
+@pytest.mark.parametrize("bad", NON_FINITE)
+def test_input_torque_rejects_non_finite_power(bad):
+    with pytest.raises(ValueError, match="power"):
+        input_torque(bad, 942.48)
+
+
+@pytest.mark.parametrize("bad", NON_FINITE)
+def test_input_torque_rejects_non_finite_speed(bad):
+    with pytest.raises(ValueError, match="speed"):
+        input_torque(25e6, bad)  # inf speed would silently give 0 N*m
+
+
+@pytest.mark.parametrize("bad", NON_FINITE)
+def test_carrier_and_ring_torque_reject_non_finite_torque(bad):
+    with pytest.raises(ValueError, match="torque"):
+        carrier_torque(bad, 3.0)
+    with pytest.raises(ValueError, match="torque"):
+        ring_torque(bad, 3.0)
+
+
+@pytest.mark.parametrize("bad", NON_FINITE)
+def test_carrier_and_ring_torque_reject_non_finite_ratio(bad):
+    with pytest.raises(ValueError, match="ratio"):
+        carrier_torque(26525.82, bad)
+    with pytest.raises(ValueError, match="ratio"):
+        ring_torque(26525.82, bad)

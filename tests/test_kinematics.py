@@ -376,3 +376,45 @@ def test_reference_search_is_not_trivially_empty():
 @pytest.mark.parametrize("target_ratio", [1.5, 2.0])
 def test_find_designs_finds_nothing_for_ratios_a_fixed_ring_cannot_give(target_ratio):
     assert find_designs(target_ratio, 0.02) == []
+
+
+# --- validate_design: planet count is checked for every design ---
+
+
+@pytest.mark.parametrize("n_planets", [-1, 0, 1])
+@pytest.mark.parametrize(
+    "design",
+    [(36, 18, 72), (20, 10, 41)],  # one that fits, one that does not
+)
+def test_validate_rejects_fewer_than_two_planets_for_any_design(design, n_planets):
+    with pytest.raises(ValueError, match="planet"):
+        validate_design(*design, n_planets)
+
+
+# --- non-finite input to the search (nan and inf pass a plain "<= 0" check) ---
+
+NON_FINITE = [float("nan"), float("inf")]
+
+
+@pytest.mark.parametrize("bad", NON_FINITE)
+def test_planet_tooth_range_rejects_non_finite_tolerance(bad):
+    with pytest.raises(ValueError, match="tolerance"):
+        planet_tooth_range(40, 3.0, bad)
+
+
+@pytest.mark.parametrize("bad", NON_FINITE)
+def test_planet_tooth_range_rejects_non_finite_target_ratio(bad):
+    with pytest.raises(ValueError, match="target_ratio"):
+        planet_tooth_range(40, bad, 0.02)
+
+
+@pytest.mark.parametrize("bad", NON_FINITE)
+def test_find_designs_rejects_non_finite_tolerance(bad):
+    with pytest.raises(ValueError, match="tolerance"):
+        find_designs(tolerance=bad)
+
+
+@pytest.mark.parametrize("bad", NON_FINITE)
+def test_find_designs_rejects_non_finite_target_ratio(bad):
+    with pytest.raises(ValueError, match="target_ratio"):
+        find_designs(target_ratio=bad)

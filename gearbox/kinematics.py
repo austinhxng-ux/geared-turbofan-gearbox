@@ -193,8 +193,12 @@ def validate_design(
         is_valid is True.
 
     Raises:
-        ValueError: if an input is outside the range a check accepts.
+        ValueError: if n_planets < 2 (checked first, so every design is treated
+            the same) or an input is outside the range a check accepts.
     """
+    if n_planets < 2:
+        raise ValueError(f"n_planets must be at least 2, got {n_planets}")
+
     failures = []
 
     if not check_concentric(z_sun, z_planet, z_ring):
@@ -259,6 +263,26 @@ def planet_relative_speed(
     return -(z_sun / z_planet) * (input_speed - output_speed)
 
 
+def _check_ratio_and_tolerance(target_ratio: float, tolerance: float) -> None:
+    """Raise ValueError unless the target ratio and tolerance are usable.
+
+    nan and inf are rejected explicitly: nan <= 0 is False, so a plain
+    "<= 0" check lets them through, and they would break the rounding later.
+
+    Args:
+        target_ratio: wanted gear ratio (dimensionless). Must be positive and finite.
+        tolerance: allowed ratio error as a fraction of the target
+            (dimensionless). Must be finite and not negative.
+
+    Raises:
+        ValueError: if either value is outside those limits.
+    """
+    if not (math.isfinite(target_ratio) and target_ratio > 0):
+        raise ValueError(f"target_ratio must be positive and finite, got {target_ratio}")
+    if not (math.isfinite(tolerance) and tolerance >= 0):
+        raise ValueError(f"tolerance must be finite and not negative, got {tolerance}")
+
+
 def planet_tooth_range(
     z_sun: int,
     target_ratio: float,
@@ -290,13 +314,12 @@ def planet_tooth_range(
         The range is not clamped to a minimum or maximum tooth count.
 
     Raises:
-        ValueError: if z_sun or target_ratio is not positive or tolerance is
-            negative.
+        ValueError: if z_sun is not positive, target_ratio is not positive and
+            finite, or tolerance is negative or not finite.
     """
-    if z_sun <= 0 or target_ratio <= 0:
-        raise ValueError("z_sun and target_ratio must be positive")
-    if tolerance < 0:
-        raise ValueError("tolerance cannot be negative")
+    if z_sun <= 0:
+        raise ValueError("z_sun must be positive")
+    _check_ratio_and_tolerance(target_ratio, tolerance)
 
     widen = 1e-9  # teeth; far above float error (~1e-12), far below one tooth
     low = z_sun * (target_ratio * (1 - tolerance) - 2) / 2
@@ -333,13 +356,12 @@ def find_designs(
         then by number of planets. Empty if nothing qualifies.
 
     Raises:
-        ValueError: if target_ratio or z_min is not positive, tolerance is
-            negative or z_max < z_min.
+        ValueError: if target_ratio is not positive and finite, tolerance is
+            negative or not finite, z_min is not positive or z_max < z_min.
     """
-    if target_ratio <= 0 or z_min <= 0:
-        raise ValueError("target_ratio and z_min must be positive")
-    if tolerance < 0:
-        raise ValueError("tolerance cannot be negative")
+    _check_ratio_and_tolerance(target_ratio, tolerance)
+    if z_min <= 0:
+        raise ValueError("z_min must be positive")
     if z_max < z_min:
         raise ValueError("z_max cannot be smaller than z_min")
 
