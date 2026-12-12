@@ -259,6 +259,51 @@ def planet_relative_speed(
     return -(z_sun / z_planet) * (input_speed - output_speed)
 
 
+def planet_tooth_range(
+    z_sun: int,
+    target_ratio: float,
+    tolerance: float,
+) -> tuple[int, int]:
+    """Return the planet tooth counts that could meet the target ratio.
+
+    With the ring fixed, i = 1 + z_ring / z_sun, and the fit condition
+    z_ring = z_sun + 2 * z_planet gives i = 2 + 2 * z_planet / z_sun.
+    Solving for the planet gives z_planet = z_sun * (i - 2) / 2. Putting in
+    the two ratio limits, target * (1 - tolerance) and target * (1 + tolerance),
+    gives the smallest and largest planet that can pass.
+
+    Both limits are widened by 1e-9 teeth before rounding (low up, high down)
+    so that floating point error can never cut off a design sitting exactly on
+    a limit. The range can be slightly too wide but never too narrow, so
+    callers must still check the real ratio of every planet they try.
+
+    Args:
+        z_sun: number of teeth on the sun gear (count).
+        target_ratio: wanted gear ratio (dimensionless).
+        tolerance: allowed ratio error as a fraction of the target
+            (0.02 means +/-2 %).
+
+    Returns:
+        (low, high): smallest and largest whole planet tooth counts (count).
+        low is negative when the ratio limits are 2 or less, because a fixed
+        ring cannot give such ratios, and low > high means no planet fits.
+        The range is not clamped to a minimum or maximum tooth count.
+
+    Raises:
+        ValueError: if z_sun or target_ratio is not positive or tolerance is
+            negative.
+    """
+    if z_sun <= 0 or target_ratio <= 0:
+        raise ValueError("z_sun and target_ratio must be positive")
+    if tolerance < 0:
+        raise ValueError("tolerance cannot be negative")
+
+    widen = 1e-9  # teeth; far above float error (~1e-12), far below one tooth
+    low = z_sun * (target_ratio * (1 - tolerance) - 2) / 2
+    high = z_sun * (target_ratio * (1 + tolerance) - 2) / 2
+    return math.ceil(low - widen), math.floor(high + widen)
+
+
 def find_designs(
     target_ratio: float = 3.0,
     tolerance: float = 0.02,
@@ -269,8 +314,10 @@ def find_designs(
 ) -> list[PlanetaryDesign]:
     """Search tooth counts for designs close to a target gear ratio.
 
-    Tries every sun and planet tooth count from z_min to z_max. The ring is
-    calculated from them, so it can be larger than z_max.
+    Tries every sun tooth count from z_min to z_max. For each sun it only tries
+    the planet sizes from planet_tooth_range that could meet the ratio (within
+    z_min to z_max), then checks the real ratio of each one. The ring is
+    calculated from the sun and planet, so it can be larger than z_max.
 
     Args:
         target_ratio: wanted gear ratio (dimensionless).
@@ -300,7 +347,8 @@ def find_designs(
     ranked = []
 
     for z_sun in range(z_min, z_max + 1):
-        for z_planet in range(z_min, z_max + 1):
+        low, high = planet_tooth_range(z_sun, target_ratio, tolerance)
+        for z_planet in range(max(low, z_min), min(high, z_max) + 1):
             z_ring = ring_teeth(z_sun, z_planet)
             error = abs(gear_ratio(z_sun, z_ring) - target_ratio) / target_ratio
             # isclose keeps designs that sit exactly on the limit but come out

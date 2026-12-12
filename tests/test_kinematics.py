@@ -3,6 +3,8 @@
 Expected values come from the hand calculations in section 5 of the guide.
 """
 
+import math
+
 import pytest
 
 from gearbox.kinematics import (
@@ -15,6 +17,7 @@ from gearbox.kinematics import (
     find_designs,
     gear_ratio,
     planet_relative_speed,
+    planet_tooth_range,
     ring_teeth,
     validate_design,
 )
@@ -294,3 +297,82 @@ def test_find_designs_returns_empty_when_nothing_fits():
 def test_find_designs_rejects_bad_input(kwargs):
     with pytest.raises(ValueError):
         find_designs(**kwargs)
+
+
+# --- planet_tooth_range ---
+
+
+def test_planet_tooth_range_matches_hand_calculation():
+    # 40 * (2.94 - 2) / 2 = 18.8 -> 19 and 40 * (3.06 - 2) / 2 = 21.2 -> 21
+    assert planet_tooth_range(40, 3.0, 0.02) == (19, 21)
+
+
+def test_planet_tooth_range_keeps_designs_exactly_on_the_limits():
+    # 100 * 0.94 / 2 = 47 and 100 * 1.06 / 2 = 53 exactly, so both ends count.
+    assert planet_tooth_range(100, 3.0, 0.02) == (47, 53)
+
+
+def test_planet_tooth_range_zero_tolerance_is_one_planet():
+    assert planet_tooth_range(36, 3.0, 0.0) == (18, 18)  # 36 * 1 / 2
+
+
+def test_planet_tooth_range_is_empty_when_no_whole_planet_fits():
+    low, high = planet_tooth_range(21, 3.0, 0.0)  # would need 10.5 teeth
+    assert low > high
+
+
+def test_planet_tooth_range_is_negative_for_ratios_of_two_or_less():
+    # 40 * (1.47 - 2) / 2 = -10.6 -> -10 and 40 * (1.53 - 2) / 2 = -9.4 -> -10
+    assert planet_tooth_range(40, 1.5, 0.02) == (-10, -10)
+
+
+@pytest.mark.parametrize(
+    "z_sun, target_ratio, tolerance",
+    [(0, 3.0, 0.02), (-40, 3.0, 0.02), (40, 0, 0.02), (40, 3.0, -0.01)],
+)
+def test_planet_tooth_range_rejects_bad_input(z_sun, target_ratio, tolerance):
+    with pytest.raises(ValueError):
+        planet_tooth_range(z_sun, target_ratio, tolerance)
+
+
+# --- find_designs against a brute-force reference ---
+
+
+def reference_find_designs(
+    target_ratio, tolerance, planet_counts, z_min, z_max, clearance=0.0
+):
+    """Slow reference: try every sun and planet from z_min to z_max."""
+    ranked = []
+    for z_sun in range(z_min, z_max + 1):
+        for z_planet in range(z_min, z_max + 1):
+            z_ring = ring_teeth(z_sun, z_planet)
+            error = abs(gear_ratio(z_sun, z_ring) - target_ratio) / target_ratio
+            if error > tolerance and not math.isclose(error, tolerance):
+                continue
+            for n_planets in planet_counts:
+                is_valid, _ = validate_design(
+                    z_sun, z_planet, z_ring, n_planets, clearance, z_min
+                )
+                if is_valid:
+                    key = (round(error, 9), z_sun + z_planet + z_ring, n_planets)
+                    ranked.append((key, PlanetaryDesign(z_sun, z_planet, z_ring, n_planets)))
+    ranked.sort(key=lambda item: item[0])
+    return [design for _, design in ranked]
+
+
+@pytest.mark.parametrize("z_max", [40, 100, 150])
+@pytest.mark.parametrize("tolerance", [0, 0.005, 0.02, 0.05])
+@pytest.mark.parametrize("target_ratio", [2.5, 3.0, 3.5, 4.0, 5.0])
+def test_find_designs_matches_brute_force_reference(target_ratio, tolerance, z_max):
+    expected = reference_find_designs(target_ratio, tolerance, [3, 4, 5], 18, z_max)
+    assert find_designs(target_ratio, tolerance, z_max=z_max) == expected
+
+
+def test_reference_search_is_not_trivially_empty():
+    # Guards the comparison above: the reference must find real designs.
+    assert len(reference_find_designs(3.0, 0.02, [3, 4, 5], 18, 100)) == 272
+
+
+@pytest.mark.parametrize("target_ratio", [1.5, 2.0])
+def test_find_designs_finds_nothing_for_ratios_a_fixed_ring_cannot_give(target_ratio):
+    assert find_designs(target_ratio, 0.02) == []
